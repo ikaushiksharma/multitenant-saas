@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: saas
+    volumes:
+      # Creates the RESTRICTED saas_app role before the application starts.
+      # Without it the app would connect with owner privileges and Postgres would bypass every RLS
+      # policy — the isolation would silently not exist while all the code still looked correct.
+      - ./src/main/resources/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  saas:
+    build: .
+    ports: ["8084:8084"]
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/saas
+      # Runtime: restricted role, fully subject to RLS.
+      DB_APP_USER: saas_app
+      DB_APP_PASSWORD: saas_app_password
+      # Migrations only: elevated role that creates tables and policies.
+      DB_ADMIN_USER: postgres
+      DB_ADMIN_PASSWORD: postgres
+    depends_on:
+      postgres: { condition: service_healthy }
